@@ -46,7 +46,7 @@
 <script>
   // Hanya memastikan broker menerima sambungan, tanpa login.
   const tampil = (kelas, teks) => Object.assign(document.getElementById('status'), { className: kelas, textContent: teks });
-  const alamat = `${location.origin.replace('http', 'ws')}/mqtt`;
+  const alamat = `${location.origin.replace('http', 'ws')}/loratani`;
   document.getElementById('alamat').textContent = alamat;
   const ws = new WebSocket(alamat, 'mqtt');
   const mati = () => tampil('mati', 'Broker tidak merespons');

@@ -20,7 +20,7 @@ class MqttPublisher:
         secure = url.scheme == "wss"
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, transport="websockets")
         self.client.username_pw_set(settings.mqtt_user, settings.mqtt_password.get_secret_value())
-        self.client.ws_set_options(path=url.path.rstrip("/") or "/mqtt")
+        self.client.ws_set_options(path=url.path.rstrip("/") or "/loratani")
         if secure:
             self.client.tls_set()
         self.client.on_connect = lambda *args: logger.info("Master  MQTT: %s", args[3])

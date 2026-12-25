@@ -149,7 +149,7 @@ Topiknya `loratani/node/{id}/telemetry` dengan QoS 1. Untuk membaca semua node, 
 
 ## Menghubungkan backend
 
-1. **Berlangganan dengan QoS 1** memakai akun `backend`, yang hanya bisa membaca. Pakai client ID tetap dan `clean session = false`, supaya data yang masuk saat backend mati tetap dikirim setelah hidup lagi. Lakukan subscribe di dalam callback `on_connect`, bukan sekali di awal.
+1. **Berlangganan dengan QoS 1** memakai akun `backend`, yang hanya bisa membaca. Tulis path `/loratani` di pengaturan koneksinya, karena sebagian library MQTT memakai `/mqtt` bila path tidak diisi. Pakai client ID tetap dan `clean session = false`, supaya data yang masuk saat backend mati tetap dikirim setelah hidup lagi. Lakukan subscribe di dalam callback `on_connect`, bukan sekali di awal.
 2. **Pasangkan node dengan lahan.** Data MQTT hanya membawa nomor node, jadi backend perlu menyimpan node mana dipasang di lahan atau zona mana.
 3. **Cegah data ganda** dengan kunci unik `(id, seq, ts)`. QoS 1 boleh mengirim pesan yang sama lebih dari sekali, dan `seq` saja tidak cukup karena bisa mulai dari 1 lagi.
 4. **Simpan pembacaan sensor di tabel sendiri**, terpisah dari catatan yang diisi petani seperti fase tanaman dan warna daun.
@@ -169,14 +169,14 @@ docker compose up -d
 docker compose ps                  # tunggu sampai healthy
 ```
 
-Contoh dengan Cloudflare Tunnel, bila `cloudflared` berjalan di jaringan Docker `loratani-ai-net`. Urutannya penting, jalur `/mqtt` harus di atas:
+Contoh dengan Cloudflare Tunnel, bila `cloudflared` berjalan di jaringan Docker `loratani-ai-net`. Urutannya penting, jalur `/loratani` harus di atas:
 
 | Urutan | Hostname | Path | Service |
 |---|---|---|---|
-| 1 | domain broker | `mqtt` | `http://loratani-mqtt:9001` |
+| 1 | domain broker | `loratani` | `http://loratani-mqtt:9001` |
 | 2 | domain broker | kosong | `http://loratani-mqtt-web:8080` |
 
-Alamat broker menjadi `wss://<domain>/mqtt`. Alamat tanpa `/mqtt` membuka halaman status, bukan broker. Halaman status hanya bisa dijangkau dari jaringan Docker tersebut, jadi tunnel atau reverse proxy-nya juga harus berjalan di sana.
+Alamat broker menjadi `wss://<domain>/loratani`. Alamat tanpa `/loratani` membuka halaman status, bukan broker. Halaman status hanya bisa dijangkau dari jaringan Docker tersebut, jadi tunnel atau reverse proxy-nya juga harus berjalan di sana.
 
 Setelah `git pull` atau mengganti sandi, jalankan `docker compose up -d --force-recreate` dari folder `broker/`. Tanpa `--force-recreate`, broker tetap memakai pengaturan dan sandi lama.
 
