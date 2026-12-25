@@ -6,7 +6,7 @@ LIMITS = {"ph": (0, 14), "lembap": (0, 100), "suhu": (0, 60)}
 
 @dataclass(frozen=True)
 class Telemetry:
-    """Satu kiriman node. Nama field sama dengan key JSON di MQTT (Blueprint lembar 02)."""
+    """Satu kiriman node. Nama field sama dengan key JSON di MQTT."""
 
     id: int
     seq: int

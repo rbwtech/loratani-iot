@@ -3,10 +3,10 @@ from cryptography.hazmat.primitives.padding import PKCS7
 
 
 class AesCipher:
-    """AES-128 dengan padding blok 16, jadi 19 byte menjadi 32 byte seperti di blueprint."""
+    """AES-128 dengan padding blok 16, jadi 19 byte menjadi 32 byte sesuai protokol."""
 
-    # shortcut: CBC tanpa MAC dan IV tetap supaya ukuran paket sesuai blueprint (seq membuat blok
-    # pertama selalu beda), ganti ke AES-CCM sebelum dipasang di lahan sungguhan.
+    # shortcut: CBC tanpa MAC dan IV tetap supaya ukuran paket sesuai protokol, ganti ke AES-CCM
+    # sebelum dipasang di lahan sungguhan.
     def __init__(self, key: bytes):
         self._cipher = Cipher(algorithms.AES128(key), modes.CBC(bytes(16)))
 

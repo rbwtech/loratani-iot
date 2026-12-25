@@ -13,7 +13,7 @@ MAX_RETRIES = 2
 
 
 class NodeService:
-    """Node sensor: kirim data, tunggu ACK, ulangi paling banyak dua kali (Blueprint lembar 08)."""
+    """Node sensor: kirim data, tunggu ACK, ulangi paling banyak dua kali."""
 
     def __init__(self, node_id: int, name: str, cipher: Cipher, sleep: Callable[[float], None] = time.sleep):
         self.node_id = node_id

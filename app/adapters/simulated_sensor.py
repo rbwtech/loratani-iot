@@ -1,6 +1,7 @@
 import random
 
 from app.config import NodeConfig
+from app.domain.telemetry import LIMITS
 
 
 def read_sensor(node: NodeConfig) -> dict:
@@ -9,4 +10,6 @@ def read_sensor(node: NodeConfig) -> dict:
         name: getattr(node, name) * random.gauss(1, 0.01)
         for name in ("ph", "lembap", "suhu", "ec", "n", "p", "k")
     }
-    return reading | {"vbat": node.vbat}
+    # Variasi acak tidak boleh melewati batas, karena master akan membuang paketnya.
+    capped = {name: min(reading[name], high) for name, (_, high) in LIMITS.items()}
+    return reading | capped | {"vbat": node.vbat}

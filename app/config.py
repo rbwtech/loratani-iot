@@ -32,4 +32,8 @@ class NodeConfig(BaseModel):
 
 
 def load_nodes(path: Path) -> list[NodeConfig]:
-    return TypeAdapter(list[NodeConfig]).validate_json(path.read_bytes())
+    # utf-8-sig: PowerShell dan sebagian editor Windows menambahkan BOM di awal berkas.
+    nodes = TypeAdapter(list[NodeConfig]).validate_json(path.read_text("utf-8-sig"))
+    if len({node.id for node in nodes}) < len(nodes):
+        raise ValueError("ada id node yang dipakai dua kali")
+    return nodes

@@ -1,10 +1,24 @@
 name: loratani-mqtt
 
+x-pengaman: &pengaman
+  restart: unless-stopped
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  pids_limit: 64
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   mqtt:
+    <<: *pengaman
     image: eclipse-mosquitto:2.1.4-alpine
     container_name: loratani-mqtt
-    restart: unless-stopped
     user: "1883:1883"
     ports:
       - "127.0.0.1:${MQTT_PORT:-9001}:9001"
@@ -17,23 +31,23 @@ services:
       test: ["CMD", "nc", "-z", "127.0.0.1", "9001"]
       interval: 30s
       timeout: 3s
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
     mem_limit: 128m
-    pids_limit: 64
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+
+  # Halaman info untuk orang yang membuka alamat broker di browser.
+  web:
+    <<: *pengaman
+    image: nginxinc/nginx-unprivileged:1.30.6-alpine-slim
+    container_name: loratani-mqtt-web
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+    mem_limit: 32m
 
 volumes:
   data:
 
-# Jaringan yang sama dengan container cloudflared di VPS, supaya tunnel bisa menjangkau broker.
+# Jaringan yang sama dengan container cloudflared, supaya tunnel bisa menjangkau keduanya.
 networks:
   default:
     name: loratani-ai-net

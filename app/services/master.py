@@ -8,12 +8,13 @@ TOPIC = "loratani/node/{id}/telemetry"
 
 
 class MasterService:
-    """Master gateway: terima paket LoRa, teruskan ke MQTT, lalu balas ACK (Blueprint lembar 08)."""
+    """Master gateway: terima paket LoRa, teruskan ke MQTT, lalu balas ACK."""
 
     def __init__(self, publisher: Publisher, cipher: Cipher):
         self.publisher = publisher
         self.cipher = cipher
         self.last_seq: dict[int, int] = {}
+        self.first_ts: dict[int, tuple[int, int]] = {}  # id node: (seq, waktu pertama kali diterima)
 
     def handle_packet(self, reception: Reception) -> bytes | None:
         """Return paket ACK, atau None bila paket dibuang atau server belum menerimanya."""
@@ -27,10 +28,16 @@ class MasterService:
 
         # Node mengirim ulang bila ACK hilang: balas ACK lagi, tanpa mengirim data ganda.
         if self.last_seq.get(data.id) != data.seq:
+            # Konfirmasi yang terlambat membuat pesan yang sama terkirim lagi. ts-nya harus tetap,
+            # supaya backend mengenalinya sebagai data ganda lewat (id, seq, ts).
+            seq, ts = self.first_ts.get(data.id, (None, 0))
+            if seq != data.seq:
+                ts = int(time.time())
+                self.first_ts[data.id] = (data.seq, ts)
             payload = asdict(data) | {
                 "rssi": reception.rssi,
                 "snr": reception.snr,
-                "ts": int(time.time()),
+                "ts": ts,
                 "simulasi": True,
             }
             if not self.publisher.publish(TOPIC.format(id=data.id), payload):

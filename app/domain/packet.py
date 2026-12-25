@@ -1,4 +1,4 @@
-"""Susunan byte paket LoRa (Blueprint lembar 02). Firmware ESP32 harus memakai susunan yang sama."""
+"""Susunan byte paket LoRa, lihat bagian Protokol LoRa di README. Firmware ESP32 harus memakai susunan yang sama."""
 
 import struct
 

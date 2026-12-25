@@ -1,22 +1,28 @@
 """Test tanpa jaringan: radio dan broker palsu."""
 
+import itertools
+import json
+import logging
 import random
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from app import main
 from app.adapters.aes_cipher import AesCipher
 from app.adapters.simulated_radio import SimulatedRadio, airtime_seconds
 from app.adapters.simulated_sensor import read_sensor
-from app.config import load_nodes
+from app.config import Settings, load_nodes
 from app.domain.packet import pack_telemetry, unpack_telemetry
 from app.domain.ports import Reception
 from app.domain.telemetry import Telemetry
 from app.services.master import MasterService
 from app.services.node import NodeService
 
+NODES_FILE = Path(__file__).parents[1] / "nodes.json"
 CIPHER = AesCipher(bytes(range(16)))
-READING = dict(ph=5.62, lembap=61.8, suhu=27.4, ec=412, n=38, p=21, k=95, vbat=3.28)  # contoh blueprint
+READING = dict(ph=5.62, lembap=61.8, suhu=27.4, ec=412, n=38, p=21, k=95, vbat=3.28)
 
 
 class FakePublisher:
@@ -49,7 +55,7 @@ def cycle(*fates, connected=True, confirmed=True, **change):
     return ok, publisher.sent, radio.count
 
 
-def test_paket_sesuai_blueprint():
+def test_paket_sesuai_protokol():
     data = Telemetry(1, 1284, **READING)
     raw = pack_telemetry(data)
     assert len(raw) == 19 and len(CIPHER.encrypt(raw)) == 32
@@ -95,6 +101,18 @@ def test_broker_tidak_konfirmasi_tidak_dibalas_ack():
     assert not ok and count == 3
 
 
+def test_kirim_ulang_memakai_ts_yang_sama(monkeypatch):
+    """Broker bisa sudah menerima pesannya walaupun konfirmasinya terlambat."""
+    monkeypatch.setattr("time.time", itertools.count(1000).__next__)
+    publisher = FakePublisher(connected=True, confirmed=False)
+    master = MasterService(publisher, CIPHER)
+    for seq in (1, 1, 1, 2):
+        packet = CIPHER.encrypt(pack_telemetry(Telemetry(1, seq, **READING)))
+        assert master.handle_packet(Reception(packet, -97, 7.5)) is None
+    ts = [payload["ts"] for _, payload in publisher.sent]
+    assert ts[0] == ts[1] == ts[2] < ts[3]
+
+
 def test_nilai_mustahil_dibuang():
     assert cycle(True, True, True, ph=20) == (False, [], 3)
 
@@ -110,6 +128,44 @@ def test_radio_jarak_dan_peluang_hilang():
 
 
 def test_nodes_json():
-    nodes = load_nodes(Path(__file__).parents[1] / "nodes.json")
+    nodes = load_nodes(NODES_FILE)
     assert [n.id for n in nodes] == [1, 2]
     assert all(cycle(True, True, **read_sensor(n))[0] for n in nodes)
+
+
+def test_sensor_di_nilai_batas_tidak_dibuang_master():
+    node = load_nodes(NODES_FILE)[0].model_copy(update=dict(ph=14, lembap=100, suhu=60))
+    assert all(Telemetry(1, 1, **read_sensor(node)).is_plausible() for _ in range(50))
+
+
+def test_id_node_ganda_ditolak(tmp_path):
+    path = tmp_path / "nodes.json"
+    path.write_text(json.dumps(json.loads(NODES_FILE.read_text("utf-8"))[:1] * 2))
+    with pytest.raises(ValueError, match="dua kali"):
+        load_nodes(path)
+
+
+def test_nodes_json_rusak_saat_simulator_jalan(tmp_path, monkeypatch, caplog):
+    node, path = json.loads(NODES_FILE.read_text("utf-8"))[0], tmp_path / "nodes.json"
+    path.write_text(json.dumps([node]))
+    edits = iter([
+        lambda: path.write_text("["),
+        lambda: None,  # masih rusak, peringatannya tidak boleh diulang
+        path.unlink,
+        lambda: path.write_text(json.dumps([node | {"nama": "Baru"}]), "utf-8-sig"),
+    ])
+    publisher = FakePublisher(connected=True, confirmed=True)
+    monkeypatch.setattr(main, "NODES_FILE", path)
+    monkeypatch.setattr(main, "MqttPublisher", lambda _: publisher)
+    monkeypatch.setattr(main, "SimulatedRadio", lambda *_: ScriptedRadio(True, True))
+    # Tiap putaran satu siklus kirim, lalu satu perubahan berkas. Selesai saat perubahannya habis.
+    clock = SimpleNamespace(monotonic=itertools.count(step=1000).__next__, sleep=lambda _: next(edits)())
+    monkeypatch.setattr(main, "time", clock)
+    caplog.set_level(logging.INFO)
+
+    with pytest.raises(StopIteration):
+        main.run(Settings(_env_file=None, mqtt_url="ws://x", mqtt_user="x", mqtt_password="x", interval_seconds=1))
+
+    assert [payload["seq"] for _, payload in publisher.sent] == [1, 2, 3, 4, 5]
+    assert sum(r.levelno == logging.WARNING for r in caplog.records) == 2
+    assert "Baru  seq 5" in caplog.text

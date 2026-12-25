@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Loratani MQTT</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f2f4ef; color: #16241b; font: 16px/1.6 system-ui, sans-serif; }
+  main { box-sizing: border-box; width: min(100%, 35rem); padding: 2.5rem 1.5rem; }
+  header { display: flex; align-items: center; gap: .875rem; }
+  h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
+  p { margin: 1.25rem 0; color: #4d5b52; }
+  #status { margin: 0; font-weight: 600; font-size: .9375rem; color: #4d5b52; }
+  #status.aktif { color: #2e6b31; }
+  #status.mati { color: #a4161a; }
+  dl { margin: 0; padding: .25rem 1.25rem; background: #fff; border: 1px solid #dce2d9; border-radius: .875rem; }
+  dl div { padding: .8125rem 0; }
+  dl div + div { border-top: 1px solid #e6eae3; }
+  dt { font-size: .875rem; color: #4d5b52; }
+  dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+  code { font: .9375rem ui-monospace, Consolas, monospace; }
+  a { color: #1d3b2a; font-weight: 600; }
+  a:focus-visible { outline: 3px solid #1d3b2a; outline-offset: 3px; border-radius: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="logo.svg" alt="" width="56" height="56">
+    <div>
+      <h1>Loratani MQTT</h1>
+      <p id="status" role="status">Memeriksa broker…</p>
+    </div>
+  </header>
+  <p>Penghubung data sensor sawah ke server Loratani. Alamat ini dipakai oleh perangkat dan server, jadi tidak ada data yang ditampilkan di halaman ini.</p>
+  <dl>
+    <div><dt>Alamat</dt><dd><code id="alamat"></code></dd></div>
+    <div><dt>Topik</dt><dd><code>loratani/node/{id}/telemetry</code></dd></div>
+    <div><dt>Akses</dt><dd>Hanya dengan akun dari pengelola broker</dd></div>
+    <div><dt>Sumber data saat ini</dt><dd>Simulator, bukan alat di lahan</dd></div>
+  </dl>
+  <p><a href="https://github.com/rbwtech/loratani-iot">Dokumentasi di GitHub</a></p>
+</main>
+<script>
+  // Hanya memastikan broker menerima sambungan, tanpa login.
+  const tampil = (kelas, teks) => Object.assign(document.getElementById('status'), { className: kelas, textContent: teks });
+  const alamat = `${location.origin.replace('http', 'ws')}/mqtt`;
+  document.getElementById('alamat').textContent = alamat;
+  const ws = new WebSocket(alamat, 'mqtt');
+  const mati = () => tampil('mati', 'Broker tidak merespons');
+  const batas = setTimeout(mati, 8000);
+  ws.onopen = () => { clearTimeout(batas); tampil('aktif', 'Broker aktif'); ws.close(); };
+  ws.onerror = mati;
+</script>
+</body>
+</html>

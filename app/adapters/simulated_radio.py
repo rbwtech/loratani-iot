@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 from app.domain.ports import Reception
 
-# Blueprint lembar 02
+# Lihat bagian Protokol LoRa di README
 SPREADING_FACTOR = 9
 BANDWIDTH_HZ = 125_000
 TX_POWER_DBM = 17
