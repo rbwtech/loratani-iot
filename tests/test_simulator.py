@@ -1,20 +1,29 @@
 """Test tanpa jaringan: radio dan broker palsu."""
 
+import hashlib
+import http.client
 import itertools
 import json
 import logging
+import os
 import random
+import socket
+import threading
+import time
+import tracemalloc
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from app import main
+from app.adapters import debug_server
 from app.adapters.aes_cipher import AesCipher
 from app.adapters.simulated_battery import SimulatedBattery
 from app.adapters.simulated_radio import SimulatedRadio, airtime_seconds
 from app.adapters.simulated_sensor import read_sensor
-from app.config import Settings, load_nodes
+from app.config import NodeConfig, Settings, load_nodes
 from app.domain.diagnosis import NODE_PROBLEMS, SelfCheck, SensorReply, interval_factor
 from app.domain.packet import pack_telemetry, unpack_telemetry
 from app.domain.ports import Reception
@@ -25,6 +34,10 @@ from app.services.node import NodeService
 NODES_FILE = Path(__file__).parents[1] / "nodes.json"
 CIPHER = AesCipher(bytes(range(16)))
 READING = dict(ph=5.62, lembap=61.8, suhu=27.4, ec=412, n=38, p=21, k=95, vbat=3.28)
+
+
+def settings(**change):
+    return Settings(_env_file=None, **dict(mqtt_url="ws://x", mqtt_user="x", mqtt_password="x") | change)
 
 
 class FakePublisher:
@@ -175,7 +188,6 @@ def test_nodes_json_rusak_saat_simulator_jalan(tmp_path, monkeypatch, caplog):
         ]
     )
     publisher = FakePublisher(connected=True, confirmed=True)
-    monkeypatch.setattr(main, "NODES_FILE", path)
     monkeypatch.setattr(main, "MqttPublisher", lambda _: publisher)
     monkeypatch.setattr(main, "SimulatedRadio", lambda *_: ScriptedRadio(True, True))
     # Tiap putaran satu siklus kirim, lalu satu perubahan berkas. Selesai saat perubahannya habis.
@@ -184,7 +196,7 @@ def test_nodes_json_rusak_saat_simulator_jalan(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.INFO)
 
     with pytest.raises(StopIteration):
-        main.run(Settings(_env_file=None, mqtt_url="ws://x", mqtt_user="x", mqtt_password="x", interval_seconds=15))
+        main.run(settings(interval_seconds=15, nodes_file=path))
 
     assert [payload["seq"] for topic, payload in publisher.sent if topic != STATUS_TOPIC] == [1, 2, 3, 4, 5]
     assert caplog.text.count("nodes.json diabaikan") == 2
@@ -411,3 +423,504 @@ def test_nodes_json_salah_ketik_ditolak(tmp_path):
         path.write_text(json.dumps([node | wrong]))
         with pytest.raises(ValueError):
             load_nodes(path)
+
+
+# Menu debug
+
+TOKEN = "token-uji-cukup-panjang"
+PEMICU = json.loads((NODES_FILE.parent / "pemicu.json").read_text("utf-8"))
+
+
+def call(port, method, url, body=None, token=TOKEN, version=None):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    if version:
+        headers["If-Match"] = version
+    connection.request(method, url, body, headers)
+    response = connection.getresponse()
+    result = response.status, json.loads(response.read())
+    connection.close()
+    return result
+
+
+@pytest.fixture
+def debug(tmp_path, monkeypatch):
+    monkeypatch.setattr(debug_server, "WRONG_TOKEN_SECONDS", 0.1)
+    path = tmp_path / "nodes.json"
+    path.write_bytes(NODES_FILE.read_bytes())
+    recorder = debug_server.RecordingPublisher(FakePublisher(connected=True, confirmed=True))
+    used = settings(nodes_file=path, interval_seconds=30)
+    server = debug_server.DebugServer(("127.0.0.1", 0), TOKEN, used, recorder)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    ask = partial(call, server.server_port)
+    nodes = json.loads(path.read_text("utf-8"))
+    yield SimpleNamespace(
+        path=path, recorder=recorder, call=ask, nodes=nodes, settings=used, server=server, port=server.server_port
+    )
+    server.shutdown()
+    server.server_close()
+
+
+def put(debug, nodes, **change):
+    body = nodes if isinstance(nodes, bytes) else json.dumps(nodes).encode()
+    change.setdefault("version", hashlib.sha256(debug.path.read_bytes()).hexdigest())
+    return debug.call("PUT", "/debug/nodes", body, **change)
+
+
+def test_tanpa_debug_port_simulator_tetap_sama(monkeypatch):
+    for name in ("DEBUG_PORT", "DEBUG_HOST", "DEBUG_TOKEN", "NODES_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    plain = settings(debug_port="", debug_token="", nodes_file="")  # baris kosong di .env
+    assert (plain.debug_port, plain.debug_token, plain.nodes_file) == (None, None, Path("nodes.json"))
+
+    used = []
+    publisher = FakePublisher(connected=True, confirmed=True)
+
+    def master_service(given, *args):
+        used.append(given)
+        return MasterService(given, *args)
+
+    def stop(_):
+        raise StopIteration
+
+    monkeypatch.chdir(NODES_FILE.parent)
+    monkeypatch.setattr(main, "MqttPublisher", lambda _: publisher)
+    monkeypatch.setattr(main, "MasterService", master_service)
+    monkeypatch.setattr(main, "start_debug_server", lambda *_: pytest.fail("menu debug tidak boleh hidup"))
+    monkeypatch.setattr(main, "SimulatedRadio", lambda *_: ScriptedRadio(*[True] * 6))
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: 0.0, sleep=stop))
+    with pytest.raises(StopIteration):
+        main.run(plain)
+    assert used == [publisher]
+
+
+def test_debug_port_menyalakan_menu_di_simulator(monkeypatch, caplog):
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    started, states = [], []
+
+    def start(*args):
+        started.append(debug_server.start_debug_server(*args))
+        return started[0]
+
+    def ask_then_stop(_):
+        states.append(call(port, "GET", "/keadaan", token=None)[1])
+        raise StopIteration
+
+    monkeypatch.chdir(NODES_FILE.parent)
+    monkeypatch.setattr(main, "MqttPublisher", lambda _: FakePublisher(connected=True, confirmed=True))
+    monkeypatch.setattr(main, "start_debug_server", start)
+    monkeypatch.setattr(main, "SimulatedRadio", lambda *_: ScriptedRadio(*[True] * 6))
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: 0.0, sleep=ask_then_stop))
+    caplog.set_level(logging.INFO)
+    try:
+        with pytest.raises(StopIteration):
+            main.run(settings(debug_port=port, debug_token="", interval_seconds=30, nodes_file="nodes.json"))
+        token = started[0].token.decode()
+        assert len(token) >= 16 and caplog.text.count(token) == 1  # token acak ditulis sekali
+    finally:
+        started[0].shutdown()
+        started[0].server_close()
+
+    state = states[0]
+    assert state["simulasi"] is True and state["interval"] == 30
+    assert [(n["id"], n["nama"], n["aktif"], n["cuaca"]) for n in state["nodes"]] == [
+        (1, "Node 1", True, "cerah"),
+        (2, "Node 2", True, "cerah"),
+    ]
+    assert all(n["lembap"] > 0 and n["ts"] and n["masalah"] == ["NODE_NYALA_ULANG"] for n in state["nodes"])
+    assert state["master"]["masalah"] == ["MASTER_NYALA_ULANG"] and state["master"]["ts"]
+
+
+@pytest.mark.parametrize("token", ["rahasia-pendek", "rahasia dengan spasi", "rahasia-beraksén-panjang"])
+def test_token_tidak_sah_ditolak_tanpa_ikut_tercetak(token):
+    with pytest.raises(ValueError, match="debug_token") as error:
+        settings(debug_token=token)
+    assert token not in str(error.value)
+
+
+def test_keadaan_dari_pesan_yang_terkirim(debug):
+    status, state = debug.call("GET", "/keadaan", token=None)
+    empty = dict.fromkeys(("ph", "lembap", "suhu", "ec", "n", "p", "k", "vbat", "rssi", "snr", "ts")) | {"masalah": [], "diam": False}
+    assert status == 200 and empty.items() <= state["nodes"][0].items()
+    assert state["judul"]["SENSOR_DIAM"] == "Sensor tanah tidak terbaca"  # label terbaca tanpa token
+    assert state["master"] == {"masalah": [], "ts": None}
+
+    telemetry = dict(id=1, ph=6.1, lembap=60.5, suhu=27.0, vbat=3.3, rssi=-122, masalah=["SINYAL_LEMAH"], ts=100)
+    debug.recorder.publish("t", telemetry)
+    debug.recorder.publish("s", {"masalah": ["SEMUA_NODE_DIAM"], "node_diam": [2], "ts": 101})
+    debug.recorder.publisher.confirmed = False  # tidak sampai ke broker, jadi tidak boleh tampil
+    debug.recorder.publish("t", telemetry | {"lembap": 1})
+
+    state = debug.call("GET", "/keadaan", token=None)[1]
+    a, b = state["nodes"]
+    assert (a["lembap"], a["vbat"], a["rssi"], a["ts"], a["masalah"], a["diam"]) == (60.5, 3.3, -122, 100, ["SINYAL_LEMAH"], False)
+    assert b["diam"] is True and b["lembap"] is None
+    assert state["master"] == {"masalah": ["SEMUA_NODE_DIAM"], "ts": 101}
+
+    debug.recorder.publisher.confirmed = True
+    debug.recorder.publish("t", telemetry | {"id": 2, "ts": 102})  # datanya masuk lagi sebelum status berikutnya
+    assert debug.call("GET", "/keadaan", token=None)[1]["nodes"][1]["diam"] is False
+
+    debug.path.write_text("[")  # sedang disunting
+    assert [n["id"] for n in debug.call("GET", "/keadaan", token=None)[1]["nodes"]] == [1, 2]
+
+
+def test_debug_berisi_bahan_formulir(debug):
+    status, body = debug.call("GET", "/debug")
+    assert status == 200 and body["versi"] == hashlib.sha256(debug.path.read_bytes()).hexdigest()
+    assert [n["id"] for n in body["nodes"]] == [1, 2]
+    assert body["skema"]["properties"]["cuaca"]["enum"] == ["cerah", "mendung", "hujan"]
+    assert body["pemicu"] == PEMICU and "SENSOR_DIAM" in body["masalah"]
+    assert body["tunggu"].keys() | set(body["menetap"]) <= PEMICU.keys()
+    assert body["tunggu"]["PANEL_TIDAK_MENGISI"] == 72 * 4 + 1  # percepatan 1, satu kiriman 15 menit
+    assert body["setelan"] == {"interval_seconds": 30, "battery_speedup": 1}
+    assert body["skema_setelan"]["properties"].keys() == body["setelan"].keys()
+    assert body["skema_setelan"]["properties"]["battery_speedup"]["maximum"] == 24
+    assert not any("mqtt" in text or "token" in text for text in (*body["setelan"], *body["skema_setelan"]["properties"]))
+
+
+@pytest.mark.parametrize("token", [None, "salah", TOKEN + "x", TOKEN[:-1]])
+def test_token_salah_ditolak_dan_diperlambat(debug, token):
+    before = debug.path.read_bytes()
+    start = time.perf_counter()
+    assert debug.call("GET", "/debug", token=token)[0] == 401
+    assert put(debug, [], token=token)[0] == 401
+    assert time.perf_counter() - start >= 0.18 and debug.path.read_bytes() == before
+
+
+def test_token_benar_tidak_ikut_menunggu_token_salah(debug, monkeypatch):
+    monkeypatch.setattr(debug_server, "WRONG_TOKEN_SECONDS", 1)
+    statuses = []
+    guesses = [
+        threading.Thread(target=lambda: statuses.append(debug.call("GET", "/debug", token="x")[0]))
+        for _ in range(20)
+    ]
+    for guess in guesses:
+        guess.start()
+    start = time.perf_counter()
+    assert debug.call("GET", "/debug")[0] == 200 and time.perf_counter() - start < 0.5
+    for guess in guesses:
+        guess.join()
+    assert sorted(statuses) == [401] * 4 + [429] * 16
+
+
+def test_isi_tanpa_token_tidak_disimpan_di_memori(debug):
+    body = b"a" * 1024 * 1024
+    tracemalloc.start()
+    try:
+        assert debug.call("PUT", "/debug/nodes", body, token=None)[0] == 401
+        assert tracemalloc.get_traced_memory()[1] < 512 * 1024
+    finally:
+        tracemalloc.stop()
+
+
+def test_koneksi_lambat_tidak_menghalangi_yang_lain(debug, monkeypatch):
+    monkeypatch.setattr(debug_server, "REQUEST_SECONDS", 1)
+    starts = (b"GET /keadaan HTTP/1.1\r\nX: ", b"PUT /debug/nodes HTTP/1.1\r\nContent-Length: 1000000\r\n\r\n")
+    slow = []
+    for start in starts * debug_server.MAX_CONNECTIONS:
+        slow.append(socket.create_connection(("127.0.0.1", debug.port), timeout=5))
+        slow[-1].sendall(start)
+    assert debug.call("GET", "/keadaan", token=None)[0] == 200
+    time.sleep(1.2)
+    assert not debug.server.active  # semuanya diputus walaupun tiap pembacaan belum melewati batas waktunya
+    if os.name != "nt":  # di Windows thread-nya baru selesai setelah batas waktu pembacaan habis
+        assert threading.active_count() < 10
+    for connection in slow:
+        connection.close()
+
+
+def test_panjang_isi_ribuan_digit_ditolak(debug, capfd):
+    with socket.create_connection(("127.0.0.1", debug.port), timeout=5) as connection:
+        connection.sendall(b"PUT /debug/nodes HTTP/1.1\r\nContent-Length: " + b"9" * 5000 + b"\r\n\r\n")
+        assert b" 411 " in connection.recv(100)
+    assert "Traceback" not in capfd.readouterr().err
+
+
+def test_simpan_node(debug):
+    debug.nodes[0] |= {"nama": "Sawah Timur", "cuaca": "hujan"}
+    third = debug.nodes[1] | {"id": 3}
+    status, body = put(debug, [*debug.nodes, third])
+    assert status == 200 and body["versi"] == hashlib.sha256(debug.path.read_bytes()).hexdigest()
+    assert [n.nama for n in load_nodes(debug.path)] == ["Sawah Timur", "Node 2", "Node 2"]
+    assert body["nodes"][0]["cuaca"] == "hujan"
+    assert debug.call("GET", "/keadaan", token=None)[1]["nodes"][0]["cuaca"] == "hujan"
+    assert list(debug.path.parent.iterdir()) == [debug.path]
+
+
+def test_versi_bentrok(debug):
+    version = debug.call("GET", "/debug")[1]["versi"]
+    debug.path.write_text(json.dumps(debug.nodes[:1]))  # disunting tangan sesudah menu dibuka
+    before = debug.path.read_bytes()
+    for stale in (version, None):
+        status, body = put(debug, debug.nodes, version=stale)
+        assert status == 409 and body["pesan"]
+    assert debug.path.read_bytes() == before
+
+
+def test_dua_simpan_bersamaan_hanya_satu_yang_menang(debug):
+    version, statuses = hashlib.sha256(debug.path.read_bytes()).hexdigest(), []
+    saves = [
+        threading.Thread(target=lambda: statuses.append(put(debug, debug.nodes[:n], version=version)[0]))
+        for n in (0, 1)
+    ]
+    for save in saves:
+        save.start()
+    for save in saves:
+        save.join()
+    assert sorted(statuses) == [200, 409]
+
+
+@pytest.mark.parametrize(
+    "change, lokasi, pesan",
+    [
+        (lambda a, b: [a, b | {"id": 1}], "id", "ada id node yang dipakai dua kali"),
+        (lambda a, b: [a | {"warna": "hijau"}], "0.warna", "field ini tidak dikenal"),
+        (lambda a, b: [a, b | {"lembap": 101}], "1.lembap", "paling besar 100"),
+        (lambda a, b: [a | {"ec": -1}], "0.ec", "paling kecil 0"),
+        (lambda a, b: [a | {"jarak_m": 0}], "0.jarak_m", "harus lebih dari 0"),
+        (lambda a, b: [a | {"jarak_m": float("inf")}], "0.jarak_m", "harus angka biasa"),
+        (lambda a, b: [a | {"ph": "asam"}], "0.ph", "harus angka"),
+        (lambda a, b: [a | {"id": 1.5}], "0.id", "harus bilangan bulat"),
+        (lambda a, b: [a | {"cuaca": "salju"}], "0.cuaca", "pilihannya hanya 'cerah', 'mendung' atau 'hujan'"),
+        (lambda a, b: [{k: v for k, v in a.items() if k != "nama"}], "0.nama", "wajib diisi"),
+        (lambda a, b: [a | {"nama": ""}], "0.nama", "wajib diisi"),
+        (lambda a, b: [a | {"nama": "x" * 41}], "0.nama", "paling banyak 40 huruf"),
+        (lambda a, b: [a | {"nama": "A\n23:59:59  palsu"}], "0.nama", "harus satu baris tanpa karakter kendali"),
+        (lambda a, b: [{}] * 256, "", "paling banyak 255 node"),
+        (lambda a, b: [1], "0", "harus berupa objek"),
+        (lambda a, b: a, "", "harus berupa daftar node"),
+        (lambda a, b: b"[", "", "bukan JSON yang sah"),
+    ],
+)
+def test_isi_salah_tidak_disimpan(debug, change, lokasi, pesan):
+    before = debug.path.read_bytes()
+    status, body = put(debug, change(*debug.nodes))
+    assert status == 422 and {"lokasi": lokasi, "pesan": pesan} in body["kesalahan"]
+    assert debug.path.read_bytes() == before
+
+
+def test_setelan_berlaku_langsung_dan_menang_atas_env(debug, caplog):
+    before, path = debug.path.read_bytes(), debug.path.with_name("setelan.json")
+    status, body = debug.call("PUT", "/debug/setelan", b'{"interval_seconds": 60, "battery_speedup": 12}')
+    assert (status, body) == (200, {"setelan": {"interval_seconds": 60, "battery_speedup": 12}})
+    assert debug.call("PUT", "/debug/setelan", b'{"interval_seconds": 45}')[1]["setelan"]["battery_speedup"] == 12
+    assert (debug.settings.interval_seconds, debug.settings.battery_speedup) == (45, 12)
+    assert debug.call("GET", "/keadaan", token=None)[1]["interval"] == 45
+    assert debug.path.read_bytes() == before and sorted(debug.path.parent.iterdir()) == sorted([debug.path, path])
+
+    restarted = settings(nodes_file=debug.path, interval_seconds=900)
+    debug_server._load_settings(restarted)
+    assert (restarted.interval_seconds, restarted.battery_speedup) == (45, 12)
+    path.write_text('{"interval_seconds": 1}')  # disunting tangan sampai rusak
+    restarted = settings(nodes_file=debug.path, interval_seconds=900)
+    debug_server._load_settings(restarted)
+    assert restarted.interval_seconds == 900 and "setelan.json diabaikan" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "body, lokasi, pesan",
+    [
+        (b'{"interval_seconds": 14}', "interval_seconds", "paling kecil 15"),
+        (b'{"battery_speedup": 25}', "battery_speedup", "paling besar 24"),
+        (b'{"interval_seconds": 1e999}', "interval_seconds", "harus angka biasa"),
+        (b'{"mqtt_url": "ws://lain/"}', "mqtt_url", "field ini tidak dikenal"),
+        (b"[]", "", "harus berupa objek"),
+    ],
+)
+def test_setelan_salah_tidak_disimpan(debug, body, lokasi, pesan):
+    status, answer = debug.call("PUT", "/debug/setelan", body)
+    assert status == 422 and {"lokasi": lokasi, "pesan": pesan} in answer["kesalahan"]
+    assert debug.settings.interval_seconds == 30 and not debug.path.with_name("setelan.json").exists()
+    assert debug.call("PUT", "/debug/setelan", b"{}", token="salah")[0] == 401
+
+
+def test_interval_baru_langsung_dipakai_dan_nodes_json_disalin(tmp_path, monkeypatch):
+    clock, sent_at, silent, masters = SimpleNamespace(now=0.0), [], [], []
+    used = settings(nodes_file=tmp_path / "nodes.json", interval_seconds=900)  # berkasnya belum ada
+    publisher = FakePublisher(connected=True, confirmed=True)
+
+    def sleep(_):
+        clock.now += 10
+        sent_at.extend([clock.now - 10] * (sum(t != STATUS_TOPIC for t, _ in publisher.sent) - len(sent_at)))
+        silent.extend(p["node_diam"] for t, p in publisher.sent if t == STATUS_TOPIC)
+        if clock.now == 100:
+            used.interval_seconds = 20
+        if clock.now == 160:
+            raise StopIteration
+
+    monkeypatch.setattr("time.monotonic", lambda: clock.now)
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    monkeypatch.setattr(main, "MqttPublisher", lambda _: publisher)
+    monkeypatch.setattr(main, "SimulatedRadio", lambda *_: ScriptedRadio(True, True))
+    monkeypatch.setattr(main, "MasterService", lambda *args: masters.append(MasterService(*args)) or masters[0])
+    with pytest.raises(StopIteration):
+        main.run(used)
+    assert masters[0].silent_after == 50
+    assert used.nodes_file.read_bytes() == NODES_FILE.read_bytes()
+    assert sent_at == [0, 0, 100, 100, 120, 120, 140, 140] and not any(silent)
+
+
+def simulate_run(monkeypatch, used, sleep, radio=lambda *_: ScriptedRadio(True, True)):
+    """Jalankan main.run dengan jam palsu. sleep(putaran ke berapa) dipanggil di akhir tiap putaran."""
+    clock, turns = SimpleNamespace(now=0.0), itertools.count(1)
+    recorder = debug_server.RecordingPublisher(FakePublisher(connected=True, confirmed=True))
+    monkeypatch.setattr("time.monotonic", lambda: clock.now)
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=lambda _: sleep(next(turns))))
+    monkeypatch.setattr(main, "MqttPublisher", lambda _: recorder)
+    monkeypatch.setattr(main, "SimulatedRadio", radio)
+    return clock, recorder
+
+
+def test_nomor_bekas_tidak_mewarisi_node_lama(tmp_path, monkeypatch):
+    healthy = json.loads(NODES_FILE.read_text("utf-8"))[0]
+    used = settings(nodes_file=tmp_path / "nodes.json", interval_seconds=900)
+    old = healthy | {"id": 3, "lembap": 90, "gangguan": "CHARGER_TEGANGAN_LEBIH"}
+    new = healthy | {"id": 3, "lembap": 20}
+    states = []
+
+    def sleep(turn):
+        states.append(server.state()["nodes"])
+        clock.now += 20
+        used.nodes_file.write_text(json.dumps([healthy, *([old] if turn < 3 else [new] if turn > 3 else [])]))
+        if turn == 5:
+            raise StopIteration
+
+    used.nodes_file.write_text(json.dumps([healthy, old]))
+    clock, recorder = simulate_run(monkeypatch, used, sleep)
+    server = debug_server.DebugServer(("127.0.0.1", 0), TOKEN, used, recorder)
+    server.server_close()
+    with pytest.raises(StopIteration):
+        main.run(used)
+    sent = [payload for topic, payload in recorder.publisher.sent if payload.get("id") == 3]
+    assert [(payload["seq"], payload["masalah"]) for payload in sent] == [
+        (1, ["CHARGER_TEGANGAN_LEBIH", "NODE_NYALA_ULANG"]),
+        (1, ["NODE_NYALA_ULANG"]),
+    ]
+    assert [len(nodes) for nodes in states] == [2, 2, 2, 1, 2] and states[4][1]["lembap"] < 50
+
+
+def test_interval_diubah_saat_node_mengirim(tmp_path, monkeypatch):
+    """Node yang sudah dilewati dengan interval lama tidak boleh dinilai diam memakai interval baru."""
+    nodes = json.loads(NODES_FILE.read_text("utf-8"))
+    used = settings(nodes_file=tmp_path / "nodes.json", interval_seconds=900)
+    used.nodes_file.write_text(json.dumps(nodes))
+
+    def radio(distance, _):
+        if distance == 777:
+            used.interval_seconds = 15
+        return ScriptedRadio(True, True)
+
+    def sleep(turn):
+        clock.now += 400
+        used.nodes_file.write_text(json.dumps([*nodes, nodes[0] | {"id": 3, "jarak_m": 777}]))
+        if turn == 3:
+            raise StopIteration
+
+    clock, recorder = simulate_run(monkeypatch, used, sleep, radio)
+    with pytest.raises(StopIteration):
+        main.run(used)
+    assert used.interval_seconds == 15
+    assert not any(payload.get("node_diam") for _, payload in recorder.publisher.sent)
+
+
+@pytest.mark.parametrize("size", [64 * 1024 + 1, 300 * 1024])
+def test_isi_terlalu_besar(debug, size):
+    before = debug.path.read_bytes()
+    assert put(debug, b" " * size)[0] == 413
+    assert debug.path.read_bytes() == before
+
+
+def test_alamat_lain_tidak_ada(debug):
+    assert debug.call("GET", "/nodes.json")[0] == 404
+    assert debug.call("PUT", "/debug", b"[]")[0] == 404
+
+
+def test_penulisan_atomik(debug, monkeypatch):
+    before, real_replace, failures = debug.path.read_bytes(), debug_server.os.replace, []
+
+    def broken(*_):
+        raise OSError("disk penuh")
+
+    monkeypatch.setattr(debug_server.os, "replace", broken)
+    assert put(debug, debug.nodes[:1])[0] == 500
+    assert debug.path.read_bytes() == before and list(debug.path.parent.iterdir()) == [debug.path]
+
+    def busy_twice(source, target):  # Windows: berkas tujuan sedang dibaca
+        assert Path(source).parent == debug.path.parent and debug.path.read_bytes() == before
+        if len(failures) < 2:
+            failures.append(1)
+            raise PermissionError
+        real_replace(source, target)
+
+    monkeypatch.setattr(debug_server.os, "replace", busy_twice)
+    assert put(debug, debug.nodes[:1])[0] == 200 and len(load_nodes(debug.path)) == 1
+
+
+def test_simulator_tidak_pernah_membaca_berkas_setengah_jadi(debug):
+    done, broken = threading.Event(), []
+
+    def read():
+        while not done.wait(0.001):
+            try:
+                load_nodes(debug.path)
+            except OSError:
+                pass  # Windows: sedang diganti, simulator memakai isi sebelumnya
+            except ValueError as error:
+                broken.append(error)
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    try:
+        assert all(put(debug, [debug.nodes[0] | {"id": i} for i in range(1, n)])[0] == 200 for n in range(2, 100, 5))
+    finally:
+        done.set()
+        reader.join()
+    assert broken == []
+
+
+@pytest.mark.parametrize("code", PEMICU)
+def test_pemicu_sah_dan_memunculkan_masalahnya(code, tmp_path, monkeypatch):
+    """Node sehat berjalan dulu, lalu diubah seperti lewat menu, sampai kodenya terkirim."""
+    healthy = json.loads(NODES_FILE.read_text("utf-8"))[0] | {"peluang_hilang": 0}
+    changed = healthy | PEMICU[code]
+    assert code in json.loads((NODES_FILE.parent / "masalah.json").read_text("utf-8"))
+    NodeConfig.model_validate(changed)
+
+    path = tmp_path / "nodes.json"
+    path.write_text(json.dumps([healthy]))
+    publisher, rng = FakePublisher(connected=True, confirmed=True), random.Random(1)
+    clock, before, seen_at = SimpleNamespace(now=0.0, turns=0), [], []
+
+    def sleep(_):
+        clock.now, clock.turns = clock.now + 900, clock.turns + 1
+        if clock.turns == 5:
+            before.extend(publisher.sent)
+            path.write_text(json.dumps([changed]))
+        elif clock.turns > 5 and not seen_at and found(publisher.sent[len(before) :]):
+            seen_at.append(clock.turns - 5)
+        if clock.turns == 120:
+            raise StopIteration
+
+    monkeypatch.setattr("time.monotonic", lambda: clock.now)
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep))
+    monkeypatch.setattr(main, "MqttPublisher", lambda _: publisher)
+    monkeypatch.setattr(main, "SimulatedRadio", lambda d, loss: SimulatedRadio(d, loss, rng, lambda _: None))
+    monkeypatch.setattr(main, "NodeService", partial(NodeService, sleep=lambda _: None))
+
+    def found(sent):
+        codes = [c for _, payload in sent for c in payload["masalah"]]
+        return codes.count(code) + sum(code == "NODE_DIAM" and bool(p.get("node_diam")) for _, p in sent)
+
+    used = settings(nodes_file=path, battery_speedup=24)
+    with pytest.raises(StopIteration):
+        main.run(used)
+
+    server = debug_server.DebugServer(("127.0.0.1", 0), TOKEN, used, None)
+    server.server_close()
+    assert seen_at[0] <= server.details()["tunggu"].get(code, 1)  # perkiraan yang tampil di menu
+    if "baterai" in PEMICU[code]:  # harus muncul di kiriman pertama, bukan karena lama-lama habis sendiri
+        assert code in next(payload for _, payload in publisher.sent[len(before) :] if "id" in payload)["masalah"]
+    assert code == "NODE_NYALA_ULANG" or found(before) == 0

@@ -70,11 +70,11 @@ python -m app.main
 Pengaturan contoh ini mengirim tiap 30 detik. Bila berhasil, tiap kiriman tampil seperti ini:
 
 ```text
-13:53:35  Node A  hari 1 pukul 06.00, cerah, baterai 80% (3.35 V), masalah: NODE_NYALA_ULANG
-13:53:35  Node A  seq 1  kirim ke-1: ACK diterima (RSSI -82 dBm, SNR 10 dB)
-13:53:35  Node B  hari 1 pukul 06.00, cerah, baterai 75% (3.34 V), masalah: NODE_NYALA_ULANG
-13:53:36  Node B  seq 1  kirim ke-1: paket hilang di jalan
-13:53:37  Node B  seq 1  kirim ke-2: ACK diterima (RSSI -93 dBm, SNR 10 dB)
+13:53:35  Node 1  hari 1 pukul 06.00, cerah, baterai 80% (3.35 V), masalah: NODE_NYALA_ULANG
+13:53:35  Node 1  seq 1  kirim ke-1: ACK diterima (RSSI -82 dBm, SNR 10 dB)
+13:53:35  Node 2  hari 1 pukul 06.00, cerah, baterai 75% (3.34 V), masalah: NODE_NYALA_ULANG
+13:53:36  Node 2  seq 1  kirim ke-1: paket hilang di jalan
+13:53:37  Node 2  seq 1  kirim ke-2: ACK diterima (RSSI -93 dBm, SNR 10 dB)
 ```
 
 ## Konfigurasi
@@ -88,6 +88,10 @@ Sambungan diatur di `.env`:
 | `MQTT_PASSWORD` | Ya | - | Sandi akun tersebut |
 | `INTERVAL_SECONDS` | Tidak | `900` | Jarak antar kiriman tiap node, minimal 15 |
 | `BATTERY_SPEEDUP` | Tidak | `1` | Percepatan baterai, 1 sampai 24. `1` berarti satu kiriman dihitung 15 menit, `24` berarti 6 jam |
+| `DEBUG_PORT` | Tidak | kosong | Port [menu debug](#menu-debug). Kosong berarti mati |
+| `DEBUG_HOST` | Tidak | `127.0.0.1` | Alamat yang didengarkan menu debug |
+| `DEBUG_TOKEN` | Tidak | acak | Token menu debug, minimal 16 karakter tanpa spasi. Bila kosong, dibuat acak tiap mulai dan ditulis di log |
+| `NODES_FILE` | Tidak | `nodes.json` | Letak berkas kondisi node. Bila belum ada, disalin dari `nodes.json` bawaan |
 
 Kondisi tiap node diatur di `nodes.json`. Berkas ini dibaca ulang terus, jadi cukup ubah lalu simpan tanpa menghentikan simulator. Bila isinya salah, simulator menampilkan peringatan dan tetap memakai pengaturan sebelumnya.
 
@@ -105,6 +109,32 @@ Kondisi tiap node diatur di `nodes.json`. Berkas ini dibaca ulang terus, jadi cu
 Di bawah 3,10 V (sekitar 5%) node masuk mode hemat, sehingga intervalnya empat kali lebih lama. Hari simulasi dimulai pukul 06.00.
 
 Jalankan satu simulator saja untuk satu broker, supaya nomor node tidak bentrok.
+
+### Menu debug
+
+Menu debug mengubah `nodes.json`, `INTERVAL_SECONDS`, dan `BATTERY_SPEEDUP` lewat HTTP saat simulator berjalan, dipakai oleh halaman web. Untuk menyalakannya, isi `.env` lalu jalankan simulator seperti biasa:
+
+```bash
+DEBUG_PORT=5192
+DEBUG_TOKEN=
+```
+
+Bila `DEBUG_TOKEN` kosong, simulator membuat token acak tiap mulai dan menulisnya di log. Untuk token tetap, isi dengan hasil perintah berikut, bukan kata buatan sendiri, karena percobaan token tidak dibatasi per alamat:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(24))"
+```
+
+| Permintaan | Token | Isi |
+|---|---|---|
+| `GET /keadaan` | Tidak | Nama, cuaca, nilai, masalah, dan status diam tiap node, keadaan master, serta judul tiap kode masalah. Nilainya dari pesan MQTT terakhir yang terkirim, `null` bila belum ada |
+| `GET /debug` | Ya | `versi`, isi `nodes.json`, `setelan`, skema isian keduanya, `masalah.json`, `pemicu.json`, `tunggu` (perkiraan jumlah kiriman sampai kodenya muncul), dan `menetap` (kode yang bertahan sesudah gangguannya dicabut, beserta kode yang menghapusnya) |
+| `PUT /debug/nodes` | Ya | Mengganti daftar node. Kirim `versi` di header `If-Match`. Jawaban 409 berarti berkasnya sudah berubah, 422 berarti isinya salah, 413 berarti lebih dari 64 KB |
+| `PUT /debug/setelan` | Ya | Mengubah `interval_seconds` dan `battery_speedup`, misalnya `{"interval_seconds": 60}`. Langsung berlaku, disimpan di `setelan.json` di folder `NODES_FILE`, dan menang atas `.env` selama menu debug menyala |
+
+Token dikirim lewat header `Authorization: Bearer <token>`. Token salah dijawab 401 setelah satu detik, atau 429 bila lebih dari empat percobaan berjalan bersamaan. [`pemicu.json`](pemicu.json) berisi perubahan pada satu node yang memunculkan tiap kode masalah, sebagian baru muncul setelah beberapa kiriman. `CHARGER_TEGANGAN_LEBIH` tetap ada sesudah gangguannya dicabut, sampai node menyala ulang.
+
+Menu debug tidak memakai TLS. Biarkan `DEBUG_HOST` di `127.0.0.1`, kecuali jaringannya tertutup seperti jaringan Docker. Bila di Docker, isi `DEBUG_HOST=0.0.0.0` dan arahkan `NODES_FILE` ke folder yang boleh ditulis, misalnya `/data/nodes.json`. Pasang foldernya, bukan berkasnya, karena berkasnya diganti utuh tiap disimpan. Sambungan MQTT tidak pernah dikirim ke menu debug dan tidak bisa diubah dari sana.
 
 ## Protokol LoRa
 
@@ -218,16 +248,43 @@ Yang tidak bisa dideteksi dengan rangkaian sekarang: pH yang bergeser dan perlu 
 
 ## Menghubungkan backend
 
-1. **Berlangganan dengan QoS 1** memakai akun `backend`, yang hanya bisa membaca. Topiknya `loratani/node/+/telemetry`. Untuk `loratani/master/status` pakai QoS 0, supaya status lama tidak memenuhi antrean (5.000 pesan) saat backend mati. Alamatnya `mqtt://<domain broker>:1883`. Kalau memakai jalur WebSocket, tulis path `/loratani` di pengaturan koneksinya, karena sebagian library MQTT memakai `/mqtt` bila path tidak diisi. Pakai client ID tetap dan `clean session = false`, supaya data yang masuk saat backend mati tetap dikirim setelah hidup lagi. Lakukan subscribe di dalam callback `on_connect`, bukan sekali di awal.
-2. **Pasangkan node dengan lahan.** Data MQTT hanya membawa nomor node, jadi backend perlu menyimpan node mana dipasang di lahan atau zona mana.
-3. **Cegah data ganda** dengan kunci unik `(id, seq, ts)`. QoS 1 boleh mengirim pesan yang sama lebih dari sekali, dan `seq` saja tidak cukup karena bisa mulai dari 1 lagi.
-4. **Simpan pembacaan sensor di tabel sendiri**, terpisah dari catatan yang diisi petani seperti fase tanaman dan warna daun.
-5. **Tandai data lama dan data simulasi** di aplikasi memakai `ts` dan `simulasi`.
-6. **Terima nilai `null`.** Bila `masalah` memuat kode berawalan `SENSOR_`, jangan pakai nilai tanahnya untuk rekomendasi.
-7. **Simpan `masalah` terakhir tiap node dan master** apa adanya. Kode yang baru muncul menjadi notifikasi, dan kode yang hilang berarti sudah pulih. Pakai `ts`, bukan waktu terima, supaya data lama yang baru masuk tidak menjadi notifikasi. Judul dan langkahnya diambil dari `masalah.json`.
-8. **Node mati tidak perlu dihitung sendiri**, cukup baca `node_diam`. Anggap node pulih hanya bila data sensornya masuk lagi, karena daftar itu kosong setelah master menyala ulang. Yang perlu dihitung hanya `MASTER_DIAM`. Selama master diam, jangan tampilkan notifikasi node, karena kabarnya sudah usang.
+Backend Loratani (repo terpisah) membaca `loratani/node/+/telemetry` dengan akun `backend`, yang hanya bisa membaca. Sambungannya lewat WebSocket, jadi `mqtt.host` di backend diisi `wss://<domain broker>/loratani` dan `mqtt.port` diisi `443`.
 
-Di API backend Loratani (repo terpisah), `lembap`, `suhu`, `n`, `p`, dan `k` menjadi `humidity`, `temperature`, `nitrogen`, `fosfor`, dan `kalium`.
+Tiap data yang masuk memperbarui condition hari ini (WIB) di semua zona yang memakai node itu dan belum panen. Bila hari ini belum ada, condition tanggal terakhir disalin dulu. Zona yang belum punya condition sama sekali tidak terisi, jadi buat satu dulu dari aplikasi.
+
+| MQTT | Backend |
+|---|---|
+| `id` | `device_nodes.simulator_id` |
+| `lembap` | `humidity` |
+| `suhu` | `temperature` |
+| `ph` | `ph` |
+| `n`, `p`, `k` | `nitrogen`, `fosfor`, `kalium` |
+
+### Menambah node
+
+Node 1 dan 2 sudah terdaftar. Data dari nomor lain diabaikan backend sampai didaftarkan:
+
+1. Tambahkan node di `nodes.json` atau di menu debug, misalnya dengan `id` 3.
+2. Admin mendaftarkannya lewat `POST /api/admin/device-nodes`. `simulator_id` harus sama dengan `id` node.
+
+   ```json
+   {"name": "Node 3", "topic": "loratani/node/3/telemetry", "simulator_id": 3}
+   ```
+
+3. Pemilik zona menghubungkannya lewat `POST /api/zones/{zone_id}/device-node`, memakai `id` dari jawaban langkah 2.
+
+   ```json
+   {"device_node_id": "<id device node>"}
+   ```
+
+### Yang perlu dijaga di sisi backend
+
+1. **Subscribe di setiap `on_connect`**, bukan sekali di awal. Broker melupakan langganan tiap sambungan putus, kecuali backend memakai client ID tetap dan `clean session = false`. Pakai QoS 1 untuk data sensor, dan QoS 0 untuk `loratani/master/status` supaya status lama tidak memenuhi antrean (5.000 pesan) saat backend mati.
+2. **Lewati nilai tanah bila `masalah` memuat kode berawalan `SENSOR_`.** Nilainya `null`, atau angka yang bukan kondisi tanah, misalnya kelembapan mendekati 0 karena sensornya tercabut.
+3. **Cegah data ganda** dengan kunci unik `(id, seq, ts)` bila pembacaan disimpan satu per satu. QoS 1 boleh mengirim pesan yang sama lebih dari sekali, dan `seq` saja tidak cukup karena bisa mulai dari 1 lagi.
+4. **Tandai data lama dan data simulasi** di aplikasi memakai `ts` dan `simulasi`.
+5. **Simpan `masalah` terakhir tiap node dan master** apa adanya. Kode yang baru muncul menjadi notifikasi, dan kode yang hilang berarti sudah pulih. Pakai `ts`, bukan waktu terima, supaya data lama yang baru masuk tidak menjadi notifikasi. Judul dan langkahnya diambil dari `masalah.json`.
+6. **Node mati tidak perlu dihitung sendiri**, cukup baca `node_diam`. Anggap node pulih hanya bila data sensornya masuk lagi, karena daftar itu kosong setelah master menyala ulang. Yang perlu dihitung hanya `MASTER_DIAM`. Selama master diam, jangan tampilkan notifikasi node, karena kabarnya sudah usang.
 
 ## Memasang broker di server
 
@@ -235,8 +292,8 @@ Broker punya dua jalur dengan akun yang sama:
 
 | Jalur | Port | Dipakai oleh | Dari internet |
 |---|---|---|---|
-| MQTT biasa | 1883 | Backend | Langsung ke server, tanpa TLS |
-| WebSocket | 9001 | Simulator, atau klien yang butuh TLS | Lewat tunnel atau reverse proxy, karena portnya hanya terbuka di `127.0.0.1` |
+| MQTT biasa | 1883 | Klien yang tidak bisa WebSocket | Langsung ke server, tanpa TLS |
+| WebSocket | 9001 | Simulator dan backend | Lewat tunnel atau reverse proxy, karena portnya hanya terbuka di `127.0.0.1` |
 
 Port 1883 tidak dienkripsi, jadi sandi dan datanya bisa disadap di jalan. Pakai hanya untuk akun `backend` yang cuma bisa membaca, jangan untuk akun `master`.
 
@@ -284,11 +341,13 @@ app/
     simulated_battery.py Baterai tiruan   -> nanti tegangan dari GPIO34
     aes_cipher.py        AES-128
     mqtt_publisher.py    Koneksi ke broker (sungguhan)
+    debug_server.py      HTTP untuk menu debug
   config.py            Isi .env dan nodes.json
   main.py              Merangkai semuanya
 broker/                Mosquitto dan halaman statusnya dengan Docker
 nodes.json             Kondisi tiap node
 masalah.json           Penjelasan dan langkah perbaikan tiap kode masalah
+pemicu.json            Perubahan node yang memunculkan tiap kode, dipakai menu debug
 ```
 
 Arah ketergantungan: `main` → `adapters` dan `services` → `domain`. Mulai baca dari `app/main.py`, lalu `services/node.py` dan `services/master.py`.

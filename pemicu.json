@@ -1,0 +1,19 @@
+{
+  "SENSOR_DIAM": {"gangguan": "SENSOR_DIAM"},
+  "SENSOR_DATA_RUSAK": {"gangguan": "SENSOR_DATA_RUSAK"},
+  "SENSOR_NILAI_MUSTAHIL": {"gangguan": "SENSOR_NILAI_MUSTAHIL"},
+  "SENSOR_LEPAS": {"gangguan": "SENSOR_LEPAS"},
+  "SENSOR_MACET": {"gangguan": "SENSOR_MACET"},
+  "BATERAI_LEMAH": {"baterai": 4, "panel": false},
+  "BATERAI_KRITIS": {"baterai": 2, "panel": false},
+  "PANEL_TIDAK_MENGISI": {"panel": false},
+  "CHARGER_TEGANGAN_LEBIH": {"gangguan": "CHARGER_TEGANGAN_LEBIH"},
+  "UKUR_BATERAI_RUSAK": {"gangguan": "UKUR_BATERAI_RUSAK"},
+  "NODE_NYALA_ULANG": {"gangguan": "NODE_NYALA_ULANG"},
+  "NODE_KURANG_DAYA": {"gangguan": "NODE_KURANG_DAYA"},
+  "NODE_MACET": {"gangguan": "NODE_MACET"},
+  "SAKLAR_SENSOR_MACET": {"gangguan": "SAKLAR_SENSOR_MACET"},
+  "SINYAL_LEMAH": {"jarak_m": 2500},
+  "NODE_DIAM": {"aktif": false},
+  "KUNCI_BEDA": {"gangguan": "KUNCI_BEDA"}
+}
