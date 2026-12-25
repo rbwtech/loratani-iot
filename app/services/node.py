@@ -2,6 +2,7 @@ import logging
 import time
 from collections.abc import Callable
 
+from app.domain.diagnosis import SelfCheck
 from app.domain.packet import pack_telemetry, unpack_ack
 from app.domain.ports import Cipher, Radio, Reception
 from app.domain.telemetry import Telemetry
@@ -21,6 +22,8 @@ class NodeService:
         self.cipher = cipher
         self.sleep = sleep
         self.seq = 0
+        self.self_check = SelfCheck()
+        self.reset: str | None = "NODE_NYALA_ULANG"  # alasan menyala, dikirim sampai ada ACK
 
     def run_cycle(self, reading: dict, radio: Radio, master: Callable[[Reception], bytes | None]) -> bool:
         """Return True bila master membalas ACK."""
@@ -34,6 +37,7 @@ class NodeService:
 
             if ack and self._is_my_ack(ack.packet):
                 self._log(attempt, f"ACK diterima (RSSI {received.rssi} dBm, SNR {received.snr} dB)")
+                self.reset = None
                 return True
 
             if not received:

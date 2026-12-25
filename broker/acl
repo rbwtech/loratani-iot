@@ -1,5 +1,7 @@
 user master
 topic write loratani/node/+/telemetry
+topic write loratani/master/status
 
 user backend
 topic read loratani/node/+/telemetry
+topic read loratani/master/status

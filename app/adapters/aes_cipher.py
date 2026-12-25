@@ -3,7 +3,7 @@ from cryptography.hazmat.primitives.padding import PKCS7
 
 
 class AesCipher:
-    """AES-128 dengan padding blok 16, jadi 19 byte menjadi 32 byte sesuai protokol."""
+    """AES-128 dengan padding blok 16, jadi 21 byte menjadi 32 byte sesuai protokol."""
 
     # shortcut: CBC tanpa MAC dan IV tetap supaya ukuran paket sesuai protokol, ganti ke AES-CCM
     # sebelum dipasang di lahan sungguhan.

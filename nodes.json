@@ -1,6 +1,8 @@
 [
   {"id": 1, "nama": "Node A", "aktif": true, "jarak_m": 150, "peluang_hilang": 0.1,
-   "ph": 6.2, "lembap": 62, "suhu": 27.5, "ec": 410, "n": 38, "p": 21, "k": 95, "vbat": 3.29},
+   "ph": 6.2, "lembap": 62, "suhu": 27.5, "ec": 410, "n": 38, "p": 21, "k": 95,
+   "baterai": 80, "cuaca": "cerah", "panel": true, "gangguan": null},
   {"id": 2, "nama": "Node B", "aktif": true, "jarak_m": 320, "peluang_hilang": 0.1,
-   "ph": 5.4, "lembap": 48, "suhu": 28.3, "ec": 360, "n": 31, "p": 18, "k": 82, "vbat": 3.27}
+   "ph": 5.4, "lembap": 48, "suhu": 28.3, "ec": 360, "n": 31, "p": 18, "k": 82,
+   "baterai": 75, "cuaca": "cerah", "panel": true, "gangguan": null}
 ]

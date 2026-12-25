@@ -1,0 +1,319 @@
+{
+  "SENSOR_DIAM": {
+    "tingkat": "peringatan",
+    "judul": "Sensor tanah tidak terbaca",
+    "petani": [
+      "Lihat kabel dari kotak ke sensor: apakah putus, terjepit, atau digigit tikus.",
+      "Putar cincin colokan sensor di sisi kanan kotak sampai kencang.",
+      "Tunggu 30 menit. Bila pesan ini masih ada, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Lepas GX16-4, cari pin yang basah atau berkarat.",
+      "Tekan EN di ESP32. Sensor menyala sekitar 10 detik, ukur pin 1 ke pin 2 GX16-4 saat itu: 11,8-12,2 V.",
+      "Bila bukan 12 V, ulangi sambil mengukur VSW di drain AO3401. VSW mendekati VBAT berarti masalahnya MT3608. VSW 0 V berarti AO3401 atau jalur GPIO4.",
+      "Bila 12 V benar, beri sensor catu 12 V terpisah lalu baca dari laptop lewat USB-RS485. Sensor menjawab berarti modul RS485 atau kabel A/B di node yang rusak. Sensor diam berarti sensor atau kabelnya.",
+      "MT3608 baru harus disetel ke 12,0 V tanpa sensor. Colok sensornya setelah itu."
+    ],
+    "ganti": ["Kabel atau konektor GX16-4", "Modul RS485", "MT3608", "AO3401", "Sensor 7-in-1"]
+  },
+  "SENSOR_DATA_RUSAK": {
+    "tingkat": "peringatan",
+    "judul": "Data dari sensor tanah rusak",
+    "petani": [
+      "Pastikan kabel sensor tidak tertarik, tertekuk tajam, atau terendam di bagian sambungannya.",
+      "Putar cincin colokan sensor di kotak sampai kencang.",
+      "Bila pesan ini masih ada setelah 1 jam, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Bersihkan dan keringkan GX16-4, periksa solder pin 3 (A) dan 4 (B).",
+      "Tekan EN, lalu ukur catu sensor selama 10 detik pertama: 11,8-12,2 V.",
+      "Cocokkan baud, alamat, dan daftar register dengan manual sensor yang dipasang.",
+      "Coba kabel pendek. Data menjadi bersih berarti kabelnya diganti. Bila tetap rusak, tukar modul RS485, lalu sensor."
+    ],
+    "ganti": ["Kabel sensor", "Konektor GX16-4", "Modul RS485", "Sensor 7-in-1"]
+  },
+  "SENSOR_NILAI_MUSTAHIL": {
+    "tingkat": "peringatan",
+    "judul": "Sensor tanah memberi angka yang tidak masuk akal",
+    "petani": [
+      "Cabut sensor pelan-pelan, bilas batang logamnya dengan air bersih, lalu lap.",
+      "Tancapkan lagi tegak lurus di tanah lembap sampai semua batang masuk.",
+      "Bila pesan ini masih ada setelah 30 menit, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Cocokkan daftar register dan skala dengan manual sensor, terutama setelah ganti sensor atau firmware.",
+      "Celupkan batang sensor ke air keran: kelembapan harus tinggi dan EC lebih dari 0. Bila EC tetap 0, sensornya rusak.",
+      "Tekan EN, lalu ukur catu di GX16-4 selama 10 detik pertama: 11,8-12,2 V.",
+      "Tukar dengan sensor node lain. Bila masalahnya ikut pindah, ganti sensornya."
+    ],
+    "ganti": ["Sensor 7-in-1"]
+  },
+  "SENSOR_LEPAS": {
+    "tingkat": "peringatan",
+    "judul": "Sensor mungkin tidak menancap, atau tanahnya sangat kering",
+    "petani": [
+      "Lihat apakah sensor tercabut, miring, atau tanah di sekitarnya retak.",
+      "Tancapkan lagi tegak lurus sampai semua batang logam tertutup tanah, lalu padatkan tanahnya. Jangan dipukul.",
+      "Bila tanahnya memang kering, pesan ini hilang sendiri setelah diairi. Selain itu, hubungi teknisi bila masih muncul setelah 1 jam."
+    ],
+    "teknisi": [
+      "Celupkan batang sensor ke air keran: kelembapan harus naik dan EC lebih dari 0.",
+      "Bila di air tetap nol, sensornya rusak.",
+      "Bila sering lepas, tanam sensor mendatar di dinding lubang lalu padatkan."
+    ],
+    "ganti": ["Sensor 7-in-1, hanya bila batangnya patah atau tetap nol di air"]
+  },
+  "SENSOR_MACET": {
+    "tingkat": "peringatan",
+    "judul": "Angka sensor tidak berubah sama sekali",
+    "petani": [
+      "Pindahkan sensor satu langkah dari tempat semula, lalu tunggu 30 menit.",
+      "Bila angkanya tetap sama persis, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Rendam batang sensor di air hangat: suhunya harus berubah.",
+      "Beri sensor catu 12 V terpisah, lalu baca dari laptop lewat USB-RS485. Bila di laptop berubah, periksa firmware. Bila tetap sama, sensornya rusak.",
+      "Pastikan catu sensor mati di antara pembacaan: 0 V di pin 1 GX16-4 saat alat tidur."
+    ],
+    "ganti": ["Sensor 7-in-1"]
+  },
+  "BATERAI_LEMAH": {
+    "tingkat": "peringatan",
+    "judul": "Baterai alat hampir habis",
+    "petani": [
+      "Bersihkan panel surya, pastikan tidak tertutup daun atau bayangan, dan masih menghadap utara.",
+      "Putar cincin colokan panel di sisi kiri kotak sampai kencang.",
+      "Data datang lebih jarang, satu jam sekali, sampai baterai terisi. Bila dua hari cerah tidak pulih, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Bila PANEL_TIDAK_MENGISI juga muncul, kerjakan jalur panel lebih dulu.",
+      "Ukur VBAT di BMS P+ ke P-: 2,8-3,6 V.",
+      "Ukur VSW saat alat tidur: harus 0 V. Bila ada tegangan, sensor menyala terus dan menguras baterai.",
+      "Isi penuh dengan charger LiFePO4 3,6 V. Bila cepat turun lagi, ukur arus tidur (target 1 mA), lalu uji kapasitas baterainya."
+    ],
+    "ganti": ["Baterai LiFePO4 32700, bila kapasitasnya terbukti turun"]
+  },
+  "BATERAI_KRITIS": {
+    "tingkat": "kritis",
+    "judul": "Baterai habis, alat akan segera mati",
+    "petani": [
+      "Pastikan panel bersih dan terkena matahari hari ini juga.",
+      "Hubungi teknisi. Jangan membuka kotak atau menyambung aki sendiri."
+    ],
+    "teknisi": [
+      "Ukur B+ ke B-. Bila di bawah 2,0 V, penyok, atau bocor, jangan diisi dan langsung ganti.",
+      "Selain itu, isi lewat P+ dan P- dengan charger LiFePO4 3,6 V, supaya BMS tetap melindungi.",
+      "Bila tidak naik di atas 3,0 V setelah satu jam, ganti baterainya.",
+      "Cari penyebabnya: jalur panel, arus tidur (target 1 mA), atau sensor yang tidak pernah mati (VSW harus 0 V saat alat tidur)."
+    ],
+    "ganti": ["Baterai LiFePO4 32700"]
+  },
+  "PANEL_TIDAK_MENGISI": {
+    "tingkat": "peringatan",
+    "judul": "Baterai tidak terisi selama 3 hari",
+    "petani": [
+      "Bila tiga hari ini hujan terus, tunggu satu hari cerah dulu.",
+      "Bersihkan panel dengan kain basah pada pagi atau sore hari, dan pastikan tidak tertutup bayangan.",
+      "Pastikan panel masih menghadap utara. Bila berputar, putar kembali pipa atasnya.",
+      "Periksa kabel panel, lalu putar cincin colokannya di sisi kiri kotak sampai kencang.",
+      "Bila setelah satu hari cerah pesan ini masih ada, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Siang cerah, lepas GX16-2 dan ukur sisi panel: sekitar 6-7,5 V. Bila 0 V, panel atau kabelnya putus. Bila minus, kabelnya terbalik.",
+      "Sambungkan lagi, ukur kedua kaki 1N5819: sekitar 0,3-0,55 V. Bila mendekati tegangan panel, diodanya putus.",
+      "Ukur TP5000 IN+ ke IN-: di atas 4,5 V dan stabil.",
+      "Pasang multimeter mode arus seri di BAT+: harus ada arus isi. Bila IN normal tetapi arusnya 0 A dan baterai belum penuh, periksa jumper modenya, lalu ganti TP5000.",
+      "TP5000 baru harus disetel ke mode 3,6 V. Ukur BAT+ tanpa baterai: harus 3,6 V. Pasang baterai setelah itu, karena banyak modul bawaannya 4,2 V dan itu berbahaya."
+    ],
+    "ganti": ["Kabel atau konektor GX16-2", "Dioda 1N5819", "Modul TP5000", "Panel 6 V 3 W"]
+  },
+  "CHARGER_TEGANGAN_LEBIH": {
+    "tingkat": "kritis",
+    "judul": "Tegangan pengisian baterai terlalu tinggi",
+    "petani": [
+      "Bila kotak panas, menggembung, atau berbau, menjauh dan jangan disentuh.",
+      "Bila tidak, putar cincin colokan panel di sisi kiri kotak sampai lepas, lalu cabut. Jangan menarik kabelnya, dan jangan dipasang lagi sebelum diperiksa.",
+      "Hubungi teknisi secepatnya."
+    ],
+    "teknisi": [
+      "Sebelum melepas baterai, bandingkan B+ ke B- dengan P+ ke P-. Bila B+ ikut di atas 3,75 V, BMS gagal memutus dan harus diganti.",
+      "Lepas baterai, beri 5-6 V ke TP5000, ukur BAT+: harus 3,6 V. Bila 4,2 V, jumper modenya salah.",
+      "Betulkan jumper ke mode LiFePO4 dan ukur ulang sebelum baterai dipasang.",
+      "Ganti baterai bila penyok, bocor, atau tegangannya di luar 2,0-3,65 V."
+    ],
+    "ganti": ["Modul TP5000", "Baterai LiFePO4 32700", "BMS 1S LiFePO4"]
+  },
+  "UKUR_BATERAI_RUSAK": {
+    "tingkat": "peringatan",
+    "judul": "Pengukur baterai di alat rusak",
+    "petani": [
+      "Data tanah tetap bisa dipakai, hanya angka baterainya yang salah.",
+      "Beri tahu teknisi. Tidak mendesak, kecuali alat berhenti mengirim data."
+    ],
+    "teknisi": [
+      "Ukur VBAT di BMS P+, lalu GPIO34 ke GND. Untuk 3,30 V, multimeter 10 MΩ membaca sekitar 1,57 V dan multimeter murah 1 MΩ sekitar 1,1 V.",
+      "Matikan daya, lepas satu kaki tiap resistor, lalu ukur: masing-masing 1 MΩ.",
+      "Periksa kapasitor 100 nF di GPIO34 dan bersihkan sisa flux atau lembap di sekitarnya."
+    ],
+    "ganti": ["Resistor 1 MΩ", "Kapasitor 100 nF", "ESP32 DevKit V1, bila GPIO34 rusak"]
+  },
+  "NODE_NYALA_ULANG": {
+    "tingkat": "info",
+    "judul": "Alat di sawah baru menyala",
+    "petani": [
+      "Abaikan bila alat baru dipasang atau teknisi baru saja datang.",
+      "Bila pesan ini muncul berulang tanpa ada yang menyentuh alat, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Lihat VBAT sebelum kejadian. Bila rendah, baterainya habis.",
+      "Goyangkan pelan kabel baterai sambil mengukur VBAT di P+: tidak boleh hilang sesaat.",
+      "Bandingkan B+ ke B- dengan P+ ke P-. Bila P+ nol sedangkan B+ normal, BMS sedang memutus."
+    ],
+    "ganti": ["Kabel atau tab baterai", "BMS 1S LiFePO4", "Baterai LiFePO4 32700"]
+  },
+  "NODE_KURANG_DAYA": {
+    "tingkat": "peringatan",
+    "judul": "Alat di sawah kekurangan daya dan menyala ulang",
+    "petani": [
+      "Bersihkan panel surya dan pastikan tidak tertutup bayangan.",
+      "Tunggu satu sampai dua hari cerah. Bila masih muncul, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Ukur VBAT di P+. Bila di bawah 3,1 V, isi baterainya dulu.",
+      "Bila VBAT sehat, ukur 3V3 saat LoRa memancar dengan osiloskop atau mode MIN multimeter, karena hanya 0,25 detik. Bila jatuh di bawah 2,7 V, periksa kapasitor 1000 µF dan solder HT7333.",
+      "Lepas GX16-4. Bila alat berhenti menyala ulang, periksa sensor atau MT3608."
+    ],
+    "ganti": ["Kapasitor 1000 µF", "HT7333", "Baterai LiFePO4 32700"]
+  },
+  "NODE_MACET": {
+    "tingkat": "peringatan",
+    "judul": "Program di alat sawah sempat macet",
+    "petani": ["Alat pulih sendiri dan tidak perlu dimatikan.", "Bila pesan ini muncul tiap hari, hubungi teknisi."],
+    "teknisi": [
+      "Sambungkan USB, baca alasan reset dan backtrace di serial.",
+      "Jalankan beberapa siklus tanpa sensor, untuk melihat apakah pemicunya pembacaan Modbus.",
+      "Isi ulang firmware yang stabil. Bila hanya node ini yang macet, ganti ESP32."
+    ],
+    "ganti": ["ESP32 DevKit V1, bila isi ulang firmware tidak menolong"]
+  },
+  "SAKLAR_SENSOR_MACET": {
+    "tingkat": "kritis",
+    "judul": "Sensor menyala terus dan menguras baterai",
+    "petani": [
+      "Putar cincin colokan sensor di sisi kanan kotak sampai lepas, lalu cabut, supaya baterai tidak habis.",
+      "Hubungi teknisi. Data tanah berhenti sampai diperbaiki."
+    ],
+    "teknisi": [
+      "Ukur VSW di drain AO3401 saat alat tidur: harus 0 V.",
+      "Ukur gate AO3401 saat alat tidur: harus mendekati VBAT. Bila sekitar 1 V, pull-up 100 kΩ kalah oleh pull-down bawaan GPIO4. Ganti menjadi 4,7 kΩ dan tahan GPIO4 saat deep sleep di firmware.",
+      "Bila gate sudah mendekati VBAT tetapi VSW tetap ada, ganti AO3401."
+    ],
+    "ganti": ["Resistor pull-up gate 4,7 kΩ", "AO3401"]
+  },
+  "SINYAL_LEMAH": {
+    "tingkat": "peringatan",
+    "judul": "Sinyal alat di sawah melemah",
+    "petani": [
+      "Tegakkan tiang yang miring.",
+      "Singkirkan terpal, seng, atau dahan yang menempel di kotak.",
+      "Pastikan kotak penerima di rumah tidak dipindahkan.",
+      "Bila besok pesan ini masih ada, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Bandingkan RSSI semua node. Satu yang turun berarti antena atau posisi node itu. Semua turun berarti antena atau posisi penerima.",
+      "Periksa solder antena dan jaraknya, minimal 20 mm dari baterai dan kabel daya.",
+      "Periksa embun atau air di dalam kotak.",
+      "Naikkan posisi node atau penerima, lalu bandingkan lagi. Bila tetap rendah, tukar RA-01."
+    ],
+    "ganti": ["Antena", "Modul RA-01"]
+  },
+  "NODE_DIAM": {
+    "tingkat": "kritis",
+    "judul": "Alat di sawah berhenti mengirim data",
+    "petani": [
+      "Jangan mendekati tiang saat hujan petir.",
+      "Cek apakah tiang masih berdiri dan alat tidak hilang.",
+      "Bila kotak terendam atau berisi air, jangan dibuka. Lepas colokan panel bila aman dijangkau, lalu hubungi teknisi.",
+      "Bersihkan panel surya dan pastikan tidak tertutup.",
+      "Bila pesan ini masih ada setelah 1 jam, hubungi teknisi. Bila sempat melihat lampu alat berkedip, sebutkan warnanya."
+    ],
+    "teknisi": [
+      "Lihat data terakhir: VBAT turun terus berarti baterai, RSSI turun berarti antena atau posisi, putus mendadak berarti ESP32, radio, atau fisik.",
+      "Ukur VBAT di P+ (2,8-3,6 V) dan 3V3. Bila VBAT di atas 3,4 V, 3V3 harus 3,2-3,35 V. Di bawah itu, 3V3 wajar sekitar 0,1 V lebih rendah dari VBAT.",
+      "Tekan EN dan baca serial: alasan reset, register versi RA-01 harus 0x12, dan hasil ACK.",
+      "Bila RA-01 benar tetapi tanpa ACK, dekatkan ke penerima. Berhasil berarti antena atau jangkauan, tetap gagal berarti kunci atau pengaturan radio."
+    ],
+    "ganti": ["Baterai LiFePO4 32700", "Modul RA-01 atau antena", "ESP32 DevKit V1", "BMS atau HT7333"]
+  },
+  "SEMUA_NODE_DIAM": {
+    "tingkat": "kritis",
+    "judul": "Semua alat di sawah tidak terdengar",
+    "petani": [
+      "Pastikan kotak penerima di rumah masih di tempatnya, di dekat jendela yang menghadap sawah.",
+      "Jauhkan dari kulkas, TV, dan benda logam besar.",
+      "Cabut adaptornya, tunggu 10 detik, lalu pasang lagi.",
+      "Bila data baru belum masuk setelah 1 jam, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Bila KUNCI_BEDA juga muncul, kerjakan itu dulu.",
+      "Periksa solder antena RA-01 di penerima.",
+      "Cocokkan 433 MHz, SF9, 125 kHz, CR 4/5, dan sync word di kedua sisi.",
+      "Bawa node cadangan ke jarak 10 m. Bila tetap tidak terdengar, tukar RA-01 penerima."
+    ],
+    "ganti": ["Antena atau modul RA-01 di penerima"]
+  },
+  "KUNCI_BEDA": {
+    "tingkat": "kritis",
+    "judul": "Ada alat yang tidak dikenali oleh penerima",
+    "petani": ["Ini masalah pengaturan, jadi jangan membongkar alat.", "Hubungi teknisi, terutama bila alat atau penerima baru diganti."],
+    "teknisi": [
+      "Tanyakan apakah node atau penerima baru diganti atau diisi ulang firmware-nya.",
+      "Isi ulang keduanya dengan kunci AES dan susunan paket yang sama."
+    ],
+    "ganti": []
+  },
+  "RADIO_MASTER_RUSAK": {
+    "tingkat": "kritis",
+    "judul": "Penerima sinyal di rumah rusak",
+    "petani": [
+      "Cabut adaptor kotak penerima, tunggu 10 detik, lalu pasang lagi.",
+      "Bila pesan ini masih ada setelah 5 menit, hubungi teknisi. Alat di sawah tidak perlu disentuh."
+    ],
+    "teknisi": [
+      "Ukur 3V3 di pin RA-01: 3,2-3,35 V.",
+      "Periksa solder SCK18, MISO19, MOSI23, NSS5, RST14, dan DIO0 26.",
+      "Register versi (0x42) harus 0x12. Bila tidak, tukar RA-01, lalu ESP32."
+    ],
+    "ganti": ["Modul RA-01", "ESP32 DevKit V1"]
+  },
+  "MASTER_NYALA_ULANG": {
+    "tingkat": "info",
+    "judul": "Kotak penerima di rumah baru menyala",
+    "petani": ["Abaikan bila listrik baru padam atau adaptornya baru dicabut.", "Bila sering muncul, pastikan adaptor dan kabelnya tidak longgar."],
+    "teknisi": ["Ukur VIN: sekitar 5 V dan tidak putus saat kabel digoyang.", "Coba adaptor 5 V 2 A dan kabel lain."],
+    "ganti": ["Adaptor 5 V 2 A", "Kabel USB-C"]
+  },
+  "MASTER_KURANG_DAYA": {
+    "tingkat": "peringatan",
+    "judul": "Adaptor kotak penerima lemah",
+    "petani": ["Pakai adaptor 5 V 2 A dan kabel yang pendek.", "Colokkan langsung ke stopkontak, jangan lewat terminal yang longgar.", "Bila besok pesan ini masih ada, hubungi teknisi."],
+    "teknisi": ["Ukur VIN saat WiFi mengirim: tetap di atas 4,75 V.", "Ganti kabel, lalu adaptor. Bila VIN stabil tetapi masih terjadi, ganti ESP32."],
+    "ganti": ["Kabel USB-C", "Adaptor 5 V 2 A", "ESP32 DevKit V1"]
+  },
+  "MASTER_DIAM": {
+    "tingkat": "kritis",
+    "judul": "Kotak penerima di rumah tidak terhubung",
+    "petani": [
+      "Lihat lampunya. Mati berarti cek listrik dan adaptor. Merah berarti cek WiFi atau internet.",
+      "Coba buka internet di HP lewat WiFi rumah yang sama.",
+      "Cabut adaptornya, tunggu 10 detik, pasang lagi, lalu tunggu 5 menit.",
+      "Bila internet rumah jalan tetapi pesan ini masih ada, hubungi teknisi."
+    ],
+    "teknisi": [
+      "Cek dulu apakah broker dan backend tersambung.",
+      "Ukur VBUS ke GND: sekitar 5 V. Bila 0 V dengan adaptor USB-C, cabut adaptornya, lalu ukur CC1 dan CC2 ke GND: masing-masing 5,1 kΩ.",
+      "Baca serial untuk melihat apakah yang gagal WiFi atau MQTT. Sandi broker yang baru diganti juga menyebabkan ini."
+    ],
+    "ganti": ["Adaptor 5 V 2 A atau kabel USB-C", "Soket USB-C", "ESP32 DevKit V1"]
+  }
+}
