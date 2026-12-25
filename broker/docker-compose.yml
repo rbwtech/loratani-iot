@@ -21,6 +21,8 @@ services:
     container_name: loratani-mqtt
     user: "1883:1883"
     ports:
+      # Terbuka ke internet. Port yang dibuka Docker tidak lewat aturan ufw.
+      - "1883:1883"
       - "127.0.0.1:${MQTT_PORT:-9001}:9001"
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro

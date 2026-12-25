@@ -218,7 +218,7 @@ Yang tidak bisa dideteksi dengan rangkaian sekarang: pH yang bergeser dan perlu 
 
 ## Menghubungkan backend
 
-1. **Berlangganan dengan QoS 1** memakai akun `backend`, yang hanya bisa membaca. Topiknya `loratani/node/+/telemetry`. Untuk `loratani/master/status` pakai QoS 0, supaya status lama tidak memenuhi antrean (5.000 pesan) saat backend mati. Tulis path `/loratani` di pengaturan koneksinya, karena sebagian library MQTT memakai `/mqtt` bila path tidak diisi. Pakai client ID tetap dan `clean session = false`, supaya data yang masuk saat backend mati tetap dikirim setelah hidup lagi. Lakukan subscribe di dalam callback `on_connect`, bukan sekali di awal.
+1. **Berlangganan dengan QoS 1** memakai akun `backend`, yang hanya bisa membaca. Topiknya `loratani/node/+/telemetry`. Untuk `loratani/master/status` pakai QoS 0, supaya status lama tidak memenuhi antrean (5.000 pesan) saat backend mati. Alamatnya `mqtt://<domain broker>:1883`. Kalau memakai jalur WebSocket, tulis path `/loratani` di pengaturan koneksinya, karena sebagian library MQTT memakai `/mqtt` bila path tidak diisi. Pakai client ID tetap dan `clean session = false`, supaya data yang masuk saat backend mati tetap dikirim setelah hidup lagi. Lakukan subscribe di dalam callback `on_connect`, bukan sekali di awal.
 2. **Pasangkan node dengan lahan.** Data MQTT hanya membawa nomor node, jadi backend perlu menyimpan node mana dipasang di lahan atau zona mana.
 3. **Cegah data ganda** dengan kunci unik `(id, seq, ts)`. QoS 1 boleh mengirim pesan yang sama lebih dari sekali, dan `seq` saja tidak cukup karena bisa mulai dari 1 lagi.
 4. **Simpan pembacaan sensor di tabel sendiri**, terpisah dari catatan yang diisi petani seperti fase tanaman dan warna daun.
@@ -231,7 +231,14 @@ Di API backend Loratani (repo terpisah), `lembap`, `suhu`, `n`, `p`, dan `k` men
 
 ## Memasang broker di server
 
-Broker hanya membuka port di `127.0.0.1`. Untuk diakses dari internet, letakkan di belakang tunnel atau reverse proxy yang menyediakan TLS dan mendukung WebSocket.
+Broker punya dua jalur dengan akun yang sama:
+
+| Jalur | Port | Dipakai oleh | Dari internet |
+|---|---|---|---|
+| MQTT biasa | 1883 | Backend | Langsung ke server, tanpa TLS |
+| WebSocket | 9001 | Simulator, atau klien yang butuh TLS | Lewat tunnel atau reverse proxy, karena portnya hanya terbuka di `127.0.0.1` |
+
+Port 1883 tidak dienkripsi, jadi sandi dan datanya bisa disadap di jalan. Pakai hanya untuk akun `backend` yang cuma bisa membaca, jangan untuk akun `master`.
 
 ```bash
 docker network create loratani-ai-net   # lewati bila sudah ada
@@ -241,14 +248,21 @@ docker compose up -d
 docker compose ps                  # tunggu sampai healthy
 ```
 
+Cloudflare Tunnel dan proxy Cloudflare (awan oranye) tidak meneruskan port 1883. Karena itu kedua jalur butuh hostname berbeda:
+
+| Hostname | DNS di Cloudflare | Alamat |
+|---|---|---|
+| domain broker | `A` ke IP server, DNS only (awan abu-abu) | `mqtt://<domain broker>:1883` |
+| domain WebSocket | dibuat otomatis oleh tunnel | `wss://<domain WebSocket>/loratani` |
+
 Contoh dengan Cloudflare Tunnel, bila `cloudflared` berjalan di jaringan Docker `loratani-ai-net`. Urutannya penting, jalur `/loratani` harus di atas:
 
 | Urutan | Hostname | Path | Service |
 |---|---|---|---|
-| 1 | domain broker | `loratani` | `http://loratani-mqtt:9001` |
-| 2 | domain broker | kosong | `http://loratani-mqtt-web:8080` |
+| 1 | domain WebSocket | `loratani` | `http://loratani-mqtt:9001` |
+| 2 | domain WebSocket | kosong | `http://loratani-mqtt-web:8080` |
 
-Alamat broker menjadi `wss://<domain>/loratani`. Alamat tanpa `/loratani` membuka halaman status, bukan broker. Halaman status hanya bisa dijangkau dari jaringan Docker tersebut, jadi tunnel atau reverse proxy-nya juga harus berjalan di sana.
+Alamat tanpa `/loratani` membuka halaman status, bukan broker. Halaman status hanya bisa dijangkau dari jaringan Docker tersebut, jadi tunnel atau reverse proxy-nya juga harus berjalan di sana.
 
 Setelah `git pull` atau mengganti sandi, jalankan `docker compose up -d --force-recreate` dari folder `broker/`. Tanpa `--force-recreate`, broker tetap memakai pengaturan dan sandi lama.
 
