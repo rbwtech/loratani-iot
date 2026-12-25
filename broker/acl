@@ -1,0 +1,5 @@
+user master
+topic write loratani/node/+/telemetry
+
+user backend
+topic read loratani/node/+/telemetry

@@ -1,0 +1,40 @@
+name: loratani-mqtt
+
+services:
+  mqtt:
+    image: eclipse-mosquitto:2.1.4-alpine
+    container_name: loratani-mqtt
+    restart: unless-stopped
+    user: "1883:1883"
+    ports:
+      - "127.0.0.1:${MQTT_PORT:-9001}:9001"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./acl:/mosquitto/config/acl:ro
+      - ./passwd:/mosquitto/config/passwd:ro
+      - data:/mosquitto/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9001"]
+      interval: 30s
+      timeout: 3s
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  data:
+
+# Jaringan yang sama dengan container cloudflared di VPS, supaya tunnel bisa menjangkau broker.
+networks:
+  default:
+    name: loratani-ai-net
+    external: true
